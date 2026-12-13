@@ -76,7 +76,7 @@ HEADER = [
 
 
 def get(url):
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "c-airr"})) as r:
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "realairr"})) as r:
         return r.read().decode()
 
 

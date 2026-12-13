@@ -36,7 +36,7 @@ def _load():
 
 
 def _poll_once():
-    req = urllib.request.Request(f"https://api.lanyard.rest/v1/users/{USER_ID}", headers={"User-Agent": "c-airr-profile"})
+    req = urllib.request.Request(f"https://api.lanyard.rest/v1/users/{USER_ID}", headers={"User-Agent": "realairr-profile"})
     with urllib.request.urlopen(req, timeout=10) as r:
         acts = json.load(r)["data"].get("activities", [])
     names = {a["name"] for a in acts if a.get("type") == 0 and a["name"].lower() not in IGNORE}

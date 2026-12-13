@@ -9,7 +9,7 @@ import os
 import urllib.request
 from xml.sax.saxutils import escape
 
-LOGIN = os.environ.get("GH_LOGIN", "c-airr")
+LOGIN = os.environ.get("GH_LOGIN", "realairr")
 TOKEN = os.environ["GH_TOKEN"]
 OUT = os.path.join(os.path.dirname(__file__), "..", "assets", "stats.svg")
 

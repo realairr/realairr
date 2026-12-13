@@ -37,7 +37,7 @@ _img = {}  # url -> data URI (zdjecia sie nie zmieniaja, trzymamy bez limitu)
 
 
 def _get(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "c-airr-profile"})
+    req = urllib.request.Request(url, headers={"User-Agent": "realairr-profile"})
     with urllib.request.urlopen(req, timeout=10) as r:
         return r.read()
 
