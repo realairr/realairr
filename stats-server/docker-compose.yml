@@ -7,6 +7,8 @@ services:
     image: profile-stats:local
     container_name: profile-stats
     init: true
+    # wlasciciel katalogu ./data; bez capabilities root nie moze w nim pisac
+    user: "${STATS_USER:-1001:1001}"
     env_file:
       - ../github-stats/.env
     environment:
