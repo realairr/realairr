@@ -18,14 +18,10 @@ POLL = 60
 IGNORE = {s.strip().lower() for s in os.environ.get(
     "GAMES_IGNORE", "Visual Studio Code,Cursor,Code,Visual Studio,Claude,Spotify,Premiere Pro,"
     "Adobe Premiere Pro,After Effects,Photoshop,FL Studio,Ableton Live,Blender,Unreal Editor,JetBrains").split(",")}
-# ta sama rzecz pod roznymi nazwami - liczona w jednym liczniku
-ALIASES = {
-    "claudeai": "✳️ claude code",
-    "claude ai": "✳️ claude code",
-    "claude code": "✳️ claude code",
-    "✳ claude code": "✳️ claude code",
-    "✳️ claude code": "✳️ claude code",
-}
+# ta sama rzecz pod roznymi nazwami - liczona w jednym liczniku.
+# U+FE0E wymusza tekstowa gwiazdke (bez niego czesc systemow rysuje zielone emoji)
+CLAUDE = "\u2733\ufe0e claude code"
+ALIASES = {k: CLAUDE for k in ("claudeai", "claude ai", "claude code", "\u2733 claude code")}
 FONT = "'JetBrains Mono','Fira Code','Cascadia Code',Consolas,Menlo,monospace"
 STYLE = """<style>
 text{font-family:%s;fill:#1f2328}.m{fill:#59636e}.trk{fill:#eff2f5}
@@ -36,7 +32,8 @@ _lock = threading.Lock()
 
 
 def _canon(name):
-    return ALIASES.get(name.strip().lower(), name)
+    key = name.replace("\ufe0f", "").replace("\ufe0e", "")
+    return ALIASES.get(key.strip().lower(), name)
 
 
 def _load():
