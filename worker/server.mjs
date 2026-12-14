@@ -1,5 +1,5 @@
 // Serwer HTTP w Node opakowujacy handler z src/index.js (ten sam kod co dla
-// Cloudflare Workers). Na oraclearm stoi za Caddy: stats.discordbothosting.pl/discord
+// Cloudflare Workers). Na oraclearm stoi za Caddy: stats.realairr.cc/discord
 import http from "node:http";
 import worker from "./src/index.js";
 

@@ -1,10 +1,10 @@
-"""Serwer kart statystyk profilu na oraclearm (za Caddy: stats.discordbothosting.pl/profile).
+"""Serwer kart statystyk profilu na oraclearm (za Caddy: stats.realairr.cc/profile).
 
   /stats          - streak + jezyki ze wszystkich repo
   /langs/public   - jezyki tylko z publicznych repo
   /langs/private  - jezyki tylko z prywatnych repo
   /games          - top gry z Discorda (licznik rosnie od startu serwera)
-  /lastfm/artists/<okres>, /lastfm/tracks/<okres> - okres: 7day, 1month, 6month, 12month
+  /lastfm/card      - top artysci i utwory z Last.fm (all time)
 
 Token GitHub bierzemy z PAT_1 (ten sam .env co github-readme-stats), dane
 cache'ujemy na 30 min, zeby nie mielic API przy kazdym wejsciu na profil.
@@ -34,6 +34,32 @@ def data():
         return _cache["data"]
 
 
+CACHE_DIR = os.environ.get("CACHE_DIR", "/data/last-good")
+
+
+def _cached_svg(path):
+    """Ostatni wyrenderowany SVG dla danej sciezki (albo None)."""
+    f = os.path.join(CACHE_DIR, path.strip("/").replace("/", "_") + ".svg")
+    try:
+        with open(f, "rb") as fh:
+            return fh.read().decode("utf-8")
+    except OSError:
+        return None
+
+
+def _store_svg(path, body):
+    d = os.path.join(CACHE_DIR, os.path.dirname(path.strip("/").replace("/", "_")))
+    try:
+        os.makedirs(d, exist_ok=True)
+        f = os.path.join(CACHE_DIR, path.strip("/").replace("/", "_") + ".svg")
+        tmp = f + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(body)
+        os.replace(tmp, f)
+    except OSError:
+        pass
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?")[0].rstrip("/")
@@ -46,21 +72,17 @@ class Handler(BaseHTTPRequestHandler):
                 body = games.render()
             elif path == "/lastfm/card":
                 body = lastfm.render_compact()
-            elif path.startswith("/lastfm/"):
-                parts = path.split("/")  # ["", "lastfm", kind, period]
-                kind, period = (parts + ["", ""])[2:4]
-                period = period or "1month"
-                if kind not in ("artists", "tracks") or period not in lastfm.PERIODS:
-                    self.send_error(404)
-                    return
-                body = (lastfm.render_artists if kind == "artists" else lastfm.render_tracks)(period)
             else:
                 self.send_error(404)
                 return
         except Exception as e:  # GitHub API padlo itp.
+            # zamiast 502 (GitHub pokazuje zlamany obrazek) oddaj ostatni dobry SVG
             self.log_error("render failed: %r", e)
-            self.send_error(502)
-            return
+            body = _cached_svg(path)
+            if body is None:
+                self.send_error(502)
+                return
+        _store_svg(self.path.split("?")[0], body)
         raw = body.encode("utf-8")
         self.send_response(200)
         self.send_header("content-type", "image/svg+xml; charset=utf-8")
@@ -74,4 +96,4 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     games.start()
     print(f"profile-stats on :{PORT}", flush=True)
-    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

@@ -4,27 +4,27 @@
 
 <br /><br />
 
-<img src="https://stats.discordbothosting.pl/profile/stats" width="100%" alt="GitHub stats" />
+<img src="https://stats.realairr.cc/profile/stats" width="100%" alt="GitHub stats" />
 
 <details>
 <summary><sub>Public / private breakdown</sub></summary>
 <br />
-<img src="https://stats.discordbothosting.pl/profile/langs/public" width="100%" alt="Languages in public repositories" />
+<img src="https://stats.realairr.cc/profile/langs/public" width="100%" alt="Languages in public repositories" />
 <br /><br />
-<img src="https://stats.discordbothosting.pl/profile/langs/private" width="100%" alt="Languages in private repositories" />
+<img src="https://stats.realairr.cc/profile/langs/private" width="100%" alt="Languages in private repositories" />
 </details>
 
 <br />
 
 <h3>Right now</h3>
 
-<img src="https://stats.discordbothosting.pl/discord" width="100%" alt="Discord activity" />
+<img src="https://stats.realairr.cc/discord" width="100%" alt="Discord activity" />
 
 <br /><br />
 
 <h3>Most played</h3>
 
-<img src="https://stats.discordbothosting.pl/profile/games" width="100%" alt="Most played games" />
+<img src="https://stats.realairr.cc/profile/games" width="100%" alt="Most played games" />
 
 <br /><br />
 
@@ -34,6 +34,6 @@
 
 <br /><br />
 
-<img src="https://stats.discordbothosting.pl/profile/lastfm/card" width="100%" alt="Top artists and tracks, last 30 days (Last.fm)" />
+<img src="https://stats.realairr.cc/profile/lastfm/card" width="100%" alt="Top artists and tracks, all time (Last.fm)" />
 
 </div>

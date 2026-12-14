@@ -1,6 +1,7 @@
 services:
   profile-stats:
-    image: python:3.12-slim
+    build: .
+    image: profile-stats:local
     container_name: profile-stats
     working_dir: /app
     volumes:
@@ -14,8 +15,8 @@ services:
         required: false
     environment:
       - TZ=Europe/Warsaw
+      - GH_LOGIN=realairr
+      - LF_PROXY=socks5://127.0.0.1:1080
       - PYTHONDONTWRITEBYTECODE=1
-    command: python -u server.py
-    ports:
-      - "127.0.0.1:8791:8791"
+    network_mode: host
     restart: unless-stopped
