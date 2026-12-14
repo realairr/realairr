@@ -4,7 +4,7 @@
   /langs/public   - jezyki tylko z publicznych repo
   /langs/private  - jezyki tylko z prywatnych repo
   /games          - top gry z Discorda (licznik rosnie od startu serwera)
-  /lastfm/card      - top artysci i utwory z Last.fm (all time)
+  /music/card     - top artysci i utwory ze Spotify (30 dni)
 
 Token GitHub bierzemy z PAT_1 (ten sam .env co github-readme-stats).
 Karty GitHub odswiezamy w tle i podajemy ostatni gotowy wynik.
@@ -18,8 +18,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 os.environ.setdefault("GH_TOKEN", os.environ.get("PAT_1", ""))
 import stats  # noqa: E402 - stats czyta GH_TOKEN przy imporcie
-import lastfm  # noqa: E402
 import games  # noqa: E402
+import music  # noqa: E402
 
 TTL = max(1, int(os.environ.get("CACHE_TTL", 1800)))
 RETRY_SECONDS = 60
@@ -153,9 +153,9 @@ class Handler(BaseHTTPRequestHandler):
             if not body:
                 self.send_error(503, "GitHub cards are not ready")
                 return
-        elif path in ("/games", "/lastfm/card"):
+        elif path in ("/games", "/music/card"):
             try:
-                body = games.render() if path == "/games" else lastfm.render_compact()
+                body = games.render() if path == "/games" else music.render()
             except Exception as error:
                 self.log_error("render failed: %s", type(error).__name__)
                 body = _cached_svg(path)
@@ -186,6 +186,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     with ProfileServer((BIND_ADDR, PORT), Handler) as httpd:
         games.start()
+        music.start()
         start_github_refresh()
         print(f"profile-stats on :{PORT}", flush=True)
         httpd.serve_forever()

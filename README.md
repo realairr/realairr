@@ -34,6 +34,6 @@
 
 <br /><br />
 
-<img src="https://stats.realairr.cc/profile/lastfm/card" width="100%" alt="Top artists and tracks, all time (Last.fm)" />
+<img src="https://stats.realairr.cc/profile/music/card" width="100%" alt="Top artists and tracks, last 30 days (Spotify)" />
 
 </div>

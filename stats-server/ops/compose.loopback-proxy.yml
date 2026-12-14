@@ -1,8 +1,0 @@
-services:
-  lastfm:
-    environment:
-      LF_PROXY_SOCKET: /run/lastfm-proxy/socks
-    group_add:
-      - "${LASTFM_PROXY_GID:?Set LASTFM_PROXY_GID to the host proxy group ID}"
-    volumes:
-      - /run/profile-stats-lastfm-proxy:/run/lastfm-proxy:ro
