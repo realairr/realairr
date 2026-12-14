@@ -1,0 +1,11 @@
+[Unit]
+Description=Forward the profile card worker's Unix socket to host SOCKS
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=32 127.0.0.1:1080
+DynamicUser=yes
+NoNewPrivileges=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX AF_INET

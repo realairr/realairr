@@ -4,11 +4,9 @@ API Last.fm wymaga konta Pro, a widoki biblioteki z wyborem okresu wymagaja
 logowania. Bez logowania jest tylko ranking "all time" bez liczby odtworzen.
 Strona jest za JS challenge, stad prawdziwa przegladarka.
 """
-import os
 import urllib.parse
 
-# opcjonalne proxy, gdy IP serwera jest limitowane przez Last.fm
-PROXY = os.environ.get("LF_PROXY", "")
+from lf_proxy import proxy_url
 UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -24,15 +22,15 @@ def top(user, limit=5):
 def _fetch(user):
     from playwright.sync_api import sync_playwright
 
-    with sync_playwright() as p:
+    with proxy_url() as proxy, sync_playwright() as p:
         # headless jest wykrywany przez challenge, dlatego przegladarka chodzi pod Xvfb
         kw = {
             "headless": False,
             "chromium_sandbox": True,
             "args": ["--disable-dev-shm-usage", "--disable-blink-features=AutomationControlled"],
         }
-        if PROXY:
-            kw["proxy"] = {"server": PROXY}
+        if proxy:
+            kw["proxy"] = {"server": proxy}
         browser = p.chromium.launch(**kw)
         try:
             page = browser.new_context(user_agent=UA, locale="en-US").new_page()

@@ -1,0 +1,11 @@
+[Unit]
+Description=Unix socket for the profile card worker's Last.fm SOCKS proxy
+
+[Socket]
+ListenStream=/run/profile-stats-lastfm-proxy/socks
+SocketMode=0660
+SocketGroup=profile-stats-proxy
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
