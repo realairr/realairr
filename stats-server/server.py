@@ -10,6 +10,7 @@ Token GitHub bierzemy z PAT_1 (ten sam .env co github-readme-stats), dane
 cache'ujemy na 30 min, zeby nie mielic API przy kazdym wejsciu na profil.
 """
 import os
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -21,6 +22,7 @@ import games  # noqa: E402
 
 TTL = int(os.environ.get("CACHE_TTL", 1800))
 PORT = int(os.environ.get("PORT", 8791))
+BIND_ADDR = os.environ.get("BIND_ADDR", "127.0.0.1")
 
 _lock = threading.Lock()
 _cache = {"at": 0.0, "data": None}
@@ -48,16 +50,60 @@ def _cached_svg(path):
 
 
 def _store_svg(path, body):
-    d = os.path.join(CACHE_DIR, os.path.dirname(path.strip("/").replace("/", "_")))
+    target = os.path.join(CACHE_DIR, path.strip("/").replace("/", "_") + ".svg")
+    temporary = None
     try:
-        os.makedirs(d, exist_ok=True)
-        f = os.path.join(CACHE_DIR, path.strip("/").replace("/", "_") + ".svg")
-        tmp = f + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            dir=CACHE_DIR, mode="w", encoding="utf-8", delete=False
+        ) as fh:
+            temporary = fh.name
             fh.write(body)
-        os.replace(tmp, f)
+        os.replace(temporary, target)
+        temporary = None
     except OSError:
         pass
+    finally:
+        if temporary is not None:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+
+
+class ProfileServer(ThreadingHTTPServer):
+    def __init__(self, address, handler, max_requests=16):
+        self.slots = threading.BoundedSemaphore(max_requests)
+        super().__init__(address, handler)
+
+    def get_request(self):
+        request, address = super().get_request()
+        request.settimeout(10)
+        return request, address
+
+    def process_request(self, request, address):
+        if not self.slots.acquire(blocking=False):
+            try:
+                request.sendall(
+                    b"HTTP/1.1 503 Service Unavailable\r\n"
+                    b"Connection: close\r\nContent-Length: 0\r\n\r\n"
+                )
+            except OSError:
+                pass
+            finally:
+                self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, address):
+        try:
+            super().process_request_thread(request, address)
+        finally:
+            self.slots.release()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -77,18 +123,25 @@ class Handler(BaseHTTPRequestHandler):
                 return
         except Exception as e:  # GitHub API padlo itp.
             # zamiast 502 (GitHub pokazuje zlamany obrazek) oddaj ostatni dobry SVG
-            self.log_error("render failed: %r", e)
+            self.log_error("render failed: %s", type(e).__name__)
             body = _cached_svg(path)
             if body is None:
                 self.send_error(502)
                 return
-        _store_svg(self.path.split("?")[0], body)
+        else:
+            if path != "/lastfm/card":
+                _store_svg(path, body)
         raw = body.encode("utf-8")
         self.send_response(200)
         self.send_header("content-type", "image/svg+xml; charset=utf-8")
         # camo (proxy GitHuba) respektuje no-cache; swiezosc trzyma nasz cache po stronie serwera
         self.send_header("cache-control", "no-cache, no-store, must-revalidate, max-age=0")
         self.send_header("content-length", str(len(raw)))
+        self.send_header("x-content-type-options", "nosniff")
+        self.send_header(
+            "content-security-policy",
+            "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox",
+        )
         self.end_headers()
         self.wfile.write(raw)
 
@@ -96,4 +149,4 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     games.start()
     print(f"profile-stats on :{PORT}", flush=True)
-    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+    ProfileServer((BIND_ADDR, PORT), Handler).serve_forever()

@@ -1,22 +1,69 @@
 services:
   profile-stats:
-    build: .
+    build:
+      context: ..
+      dockerfile: stats-server/Dockerfile
+      target: api
     image: profile-stats:local
     container_name: profile-stats
-    working_dir: /app
-    volumes:
-      - ./:/app:ro
-      - ./data:/data
-    # PAT_1 z tego samego .env co github-readme-stats (token zostaje tam, gdzie byl)
+    init: true
     env_file:
       - ../github-stats/.env
-      # LASTFM_API_KEY - dopisany recznie, poza repo
-      - path: ./.env
-        required: false
     environment:
-      - TZ=Europe/Warsaw
-      - GH_LOGIN=realairr
-      - LF_PROXY=socks5://127.0.0.1:1080
-      - PYTHONDONTWRITEBYTECODE=1
-    network_mode: host
+      TZ: Europe/Warsaw
+      GH_LOGIN: realairr
+      BIND_ADDR: 0.0.0.0
+    ports:
+      - "127.0.0.1:8791:8791"
+    volumes:
+      - ./data:/data
+      - type: volume
+        source: lastfm-cache
+        target: /card-cache
+        read_only: true
+        volume:
+          nocopy: true
+    networks:
+      - api
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    pids_limit: 64
+    cpus: 0.75
     restart: unless-stopped
+
+  lastfm:
+    build:
+      context: ..
+      dockerfile: stats-server/Dockerfile
+      target: lastfm
+    image: profile-stats-lastfm:local
+    init: true
+    environment:
+      LASTFM_USER: "${LASTFM_USER:-realairr_}"
+      LF_PROXY: "${LF_PROXY:-}"
+    volumes:
+      - lastfm-cache:/card-cache
+    networks:
+      - lastfm-egress
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=256m,mode=1777
+    shm_size: 128m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./chromium-seccomp.json
+    mem_limit: 768m
+    pids_limit: 320
+    cpus: 1.0
+    restart: unless-stopped
+
+networks:
+  api:
+  lastfm-egress:
+
+volumes:
+  lastfm-cache:

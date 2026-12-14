@@ -1,95 +1,62 @@
-"""Zwarta karta Last.fm: top artysci i top utwory (all time).
-
-Dane z publicznej strony profilu, zdjecia z Deezera. Obrazki wklejamy jako
-data: URI - camo (proxy GitHuba) nie laduje obrazkow zagniezdzonych w SVG.
-"""
-import base64
+"""Render the published Last.fm data as SVG without network access."""
 import json
 import os
 import re
-import threading
-import time
-import urllib.parse
-import urllib.request
+import stat
+from pathlib import Path
 from xml.sax.saxutils import escape
 
-import lf_scrape  # dane ze strony biblioteki (API Last.fm wymaga teraz Pro)
+CARD = Path("/card-cache/lastfm.json")
+MAX_CARD_BYTES = 1024 * 1024
+JPEG = re.compile(r"data:image/jpeg;base64,[A-Za-z0-9+/]+={0,2}")
 
-USER = os.environ.get("LASTFM_USER", "realairr_")
 FONT = "'JetBrains Mono','Fira Code','Cascadia Code',Consolas,Menlo,monospace"
-TTL = 1800
 
 STYLE = """<style>
 text{font-family:%s;fill:#1f2328}.m{fill:#59636e}.ph{fill:#eff2f5}
 @media (prefers-color-scheme:dark){text{fill:#e6edf3}.m{fill:#9198a1}.ph{fill:#151b23}}
 </style>""" % FONT
 
-_lock = threading.Lock()
-_cache = {}  # klucz -> (czas, dane)
-_img = {}  # url -> data URI (zdjecia sie nie zmieniaja, trzymamy bez limitu)
+
+def cut(text, length):
+    return text if len(text) <= length else text[:length - 1] + "\u2026"
 
 
-def _get(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "realairr-profile"})
-    with urllib.request.urlopen(req, timeout=10) as r:
-        return r.read()
+def read_card():
+    def open_cache(path, flags):
+        return os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK)
 
+    with open(CARD, "rb", opener=open_cache) as source:
+        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+            raise ValueError("Invalid Last.fm cache file")
+        raw = source.read(MAX_CARD_BYTES + 1)
+    if len(raw) > MAX_CARD_BYTES:
+        raise ValueError("Last.fm card exceeds size limit")
+    card = json.loads(raw)
+    if not isinstance(card, dict):
+        raise ValueError("Invalid Last.fm card")
 
-def _data_uri(url):
-    if not url:
-        return None
-    if url in _img:
-        return _img[url]
-    try:
-        raw = _get(url)
-        uri = "data:image/jpeg;base64," + base64.b64encode(raw).decode()
-    except Exception:
-        uri = None
-    _img[url] = uri
-    return uri
+    def read_rows(key, length):
+        rows = card.get(key)
+        if not isinstance(rows, list) or not 1 <= len(rows) <= 5:
+            raise ValueError("Invalid Last.fm rows")
+        safe = []
+        for row in rows:
+            if not isinstance(row, list) or len(row) != length:
+                raise ValueError("Invalid Last.fm row")
+            text, image = row[:-1], row[-1]
+            if any(not isinstance(value, str) or len(value) > 200 for value in text):
+                raise ValueError("Invalid Last.fm text")
+            if not isinstance(image, str) or len(image) > 90_000 or not JPEG.fullmatch(image):
+                image = None
+            safe.append((*text, image))
+        return safe
 
-
-def _deezer(path, q):
-    try:
-        res = json.loads(_get(f"https://api.deezer.com/{path}?" + urllib.parse.urlencode({"q": q, "limit": 1})))
-        return (res.get("data") or [None])[0]
-    except Exception:
-        return None
-
-
-def cut(s, n):
-    return s if len(s) <= n else s[: n - 1] + "…"
-
-
-def _small(url):
-    # do zwartej karty wystarcza miniatury 56px (mniejszy SVG)
-    return url.replace("/250x250-", "/56x56-") if url else url
-
-
-def _load():
-    with _lock:
-        hit = _cache.get("card")
-        if hit and time.time() - hit[0] < TTL:
-            return hit[1]
-    names, tracks = lf_scrape.top(USER)
-    a = []
-    for name in names:
-        hit = _deezer("search/artist", name)
-        a.append((name, _data_uri(_small(hit and hit.get("picture_medium")))))
-    t = []
-    for title, artist in tracks:
-        # dopiski "(with ...)", "(feat. ...)", "- Remastered" tylko psuja trafienia
-        clean = re.sub(r"\s*[\(\[].*?[\)\]]|\s+-\s+.*$", "", title).strip() or title
-        hit = _deezer("search", f"{artist} {clean}")
-        cover = hit and (hit.get("album") or {}).get("cover_medium")
-        t.append((clean, artist, _data_uri(_small(cover))))
-    with _lock:
-        _cache["card"] = (time.time(), (a, t))
-    return a, t
+    return read_rows("artists", 2), read_rows("tracks", 3)
 
 
 def render_compact():
-    arts, trks = _load()
+    arts, trks = read_card()
     W, H = 860, 168
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">', STYLE]
     out.append('<text class="m" x="4" y="12" font-size="10" letter-spacing="1">TOP ARTISTS</text>')

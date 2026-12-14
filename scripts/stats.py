@@ -33,7 +33,7 @@ def gql(query, variables=None):
         data=json.dumps({"query": query, "variables": variables or {}}).encode(),
         headers={"Authorization": f"bearer {TOKEN}", "User-Agent": LOGIN},
     )
-    with urllib.request.urlopen(req) as r:
+    with urllib.request.urlopen(req, timeout=10) as r:
         body = json.load(r)
     if body.get("errors"):
         raise SystemExit(json.dumps(body["errors"], indent=2))

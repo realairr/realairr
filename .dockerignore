@@ -1,0 +1,10 @@
+**
+!scripts/
+!scripts/stats.py
+!stats-server/
+!stats-server/Dockerfile
+!stats-server/server.py
+!stats-server/games.py
+!stats-server/lastfm.py
+!stats-server/lastfm_worker.py
+!stats-server/lf_scrape.py

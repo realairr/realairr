@@ -5,7 +5,7 @@ logowania. Bez logowania jest tylko ranking "all time" bez liczby odtworzen.
 Strona jest za JS challenge, stad prawdziwa przegladarka.
 """
 import os
-import time
+import urllib.parse
 
 # opcjonalne proxy, gdy IP serwera jest limitowane przez Last.fm
 PROXY = os.environ.get("LF_PROXY", "")
@@ -14,22 +14,10 @@ UA = (
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 
-# po nieudanej probie nie katujemy Last.fm co wejscie na profil
-_cooldown = {"at": 0.0, "error": None}
-COOLDOWN = int(os.environ.get("LF_COOLDOWN", 600))
-
-
 def top(user, limit=5):
-    """([artysta], [(tytul, artysta)])"""
-    if _cooldown["error"] and time.time() - _cooldown["at"] < COOLDOWN:
-        raise RuntimeError(_cooldown["error"])
-    try:
-        artists, tracks = _fetch(user)
-        if not artists or not tracks:
-            raise RuntimeError("last.fm: brak danych na stronie profilu")
-    except Exception as e:
-        _cooldown["at"], _cooldown["error"] = time.time(), f"{e} (ponowna proba za {COOLDOWN // 60} min)"
-        raise
+    artists, tracks = _fetch(urllib.parse.quote(user, safe=""))
+    if not artists or not tracks:
+        raise RuntimeError("Last.fm profile returned no card data")
     return artists[:limit], tracks[:limit]
 
 
@@ -40,7 +28,8 @@ def _fetch(user):
         # headless jest wykrywany przez challenge, dlatego przegladarka chodzi pod Xvfb
         kw = {
             "headless": False,
-            "args": ["--no-sandbox", "--disable-dev-shm-usage", "--disable-blink-features=AutomationControlled"],
+            "chromium_sandbox": True,
+            "args": ["--disable-dev-shm-usage", "--disable-blink-features=AutomationControlled"],
         }
         if PROXY:
             kw["proxy"] = {"server": PROXY}
