@@ -18,6 +18,14 @@ POLL = 60
 IGNORE = {s.strip().lower() for s in os.environ.get(
     "GAMES_IGNORE", "Visual Studio Code,Cursor,Code,Visual Studio,Claude,Spotify,Premiere Pro,"
     "Adobe Premiere Pro,After Effects,Photoshop,FL Studio,Ableton Live,Blender,Unreal Editor,JetBrains").split(",")}
+# ta sama rzecz pod roznymi nazwami - liczona w jednym liczniku
+ALIASES = {
+    "claudeai": "✳️ claude code",
+    "claude ai": "✳️ claude code",
+    "claude code": "✳️ claude code",
+    "✳ claude code": "✳️ claude code",
+    "✳️ claude code": "✳️ claude code",
+}
 FONT = "'JetBrains Mono','Fira Code','Cascadia Code',Consolas,Menlo,monospace"
 STYLE = """<style>
 text{font-family:%s;fill:#1f2328}.m{fill:#59636e}.trk{fill:#eff2f5}
@@ -27,19 +35,28 @@ text{font-family:%s;fill:#1f2328}.m{fill:#59636e}.trk{fill:#eff2f5}
 _lock = threading.Lock()
 
 
+def _canon(name):
+    return ALIASES.get(name.strip().lower(), name)
+
+
 def _load():
     try:
         with open(FILE) as f:
-            return json.load(f)
+            raw = json.load(f)
     except (OSError, ValueError):
         return {}
+    d = {}
+    for n, sec in raw.items():
+        c = _canon(n)
+        d[c] = d.get(c, 0) + sec
+    return d
 
 
 def _poll_once():
     req = urllib.request.Request(f"https://api.lanyard.rest/v1/users/{USER_ID}", headers={"User-Agent": "realairr-profile"})
     with urllib.request.urlopen(req, timeout=10) as r:
         acts = json.load(r)["data"].get("activities", [])
-    names = {a["name"] for a in acts if a.get("type") == 0 and a["name"].lower() not in IGNORE}
+    names = {_canon(a["name"]) for a in acts if a.get("type") == 0 and a["name"].lower() not in IGNORE}
     if not names:
         return
     with _lock:
