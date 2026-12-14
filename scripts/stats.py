@@ -27,6 +27,10 @@ text{{font-family:{FONT};fill:#1f2328}}
 }}"""
 
 
+class GraphQLError(RuntimeError):
+    """GitHub returned errors instead of a complete GraphQL result."""
+
+
 def gql(query, variables=None):
     req = urllib.request.Request(
         "https://api.github.com/graphql",
@@ -36,7 +40,7 @@ def gql(query, variables=None):
     with urllib.request.urlopen(req, timeout=10) as r:
         body = json.load(r)
     if body.get("errors"):
-        raise SystemExit(json.dumps(body["errors"], indent=2))
+        raise GraphQLError(json.dumps(body["errors"], indent=2))
     return body["data"]
 
 
@@ -239,7 +243,10 @@ def render_langs(user, scope):
 
 
 if __name__ == "__main__":
-    data = fetch()
+    try:
+        data = fetch()
+    except GraphQLError as error:
+        raise SystemExit(str(error)) from None
     with open(OUT, "w", encoding="utf-8") as f:
         f.write(render(*data))
     for scope in ("public", "private"):

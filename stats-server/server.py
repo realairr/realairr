@@ -6,9 +6,10 @@
   /games          - top gry z Discorda (licznik rosnie od startu serwera)
   /lastfm/card      - top artysci i utwory z Last.fm (all time)
 
-Token GitHub bierzemy z PAT_1 (ten sam .env co github-readme-stats), dane
-cache'ujemy na 30 min, zeby nie mielic API przy kazdym wejsciu na profil.
+Token GitHub bierzemy z PAT_1 (ten sam .env co github-readme-stats).
+Karty GitHub odswiezamy w tle i podajemy ostatni gotowy wynik.
 """
+import json
 import os
 import tempfile
 import threading
@@ -20,37 +21,28 @@ import stats  # noqa: E402 - stats czyta GH_TOKEN przy imporcie
 import lastfm  # noqa: E402
 import games  # noqa: E402
 
-TTL = int(os.environ.get("CACHE_TTL", 1800))
+TTL = max(1, int(os.environ.get("CACHE_TTL", 1800)))
+RETRY_SECONDS = 60
 PORT = int(os.environ.get("PORT", 8791))
 BIND_ADDR = os.environ.get("BIND_ADDR", "127.0.0.1")
-
-_lock = threading.Lock()
-_cache = {"at": 0.0, "data": None}
-
-
-def data():
-    with _lock:
-        if _cache["data"] is None or time.time() - _cache["at"] > TTL:
-            _cache["data"] = stats.fetch()
-            _cache["at"] = time.time()
-        return _cache["data"]
-
-
 CACHE_DIR = os.environ.get("CACHE_DIR", "/data/last-good")
+GITHUB_CACHE = "github-cards.json"
+GITHUB_ROUTES = ("/stats", "/langs/public", "/langs/private")
+_github_cards = {}
 
 
 def _cached_svg(path):
     """Ostatni wyrenderowany SVG dla danej sciezki (albo None)."""
     f = os.path.join(CACHE_DIR, path.strip("/").replace("/", "_") + ".svg")
     try:
-        with open(f, "rb") as fh:
-            return fh.read().decode("utf-8")
-    except OSError:
+        with open(f, encoding="utf-8", newline="") as fh:
+            return fh.read()
+    except (OSError, UnicodeError):
         return None
 
 
-def _store_svg(path, body):
-    target = os.path.join(CACHE_DIR, path.strip("/").replace("/", "_") + ".svg")
+def _store_cache(name, body):
+    target = os.path.join(CACHE_DIR, name)
     temporary = None
     try:
         os.makedirs(CACHE_DIR, exist_ok=True)
@@ -61,14 +53,61 @@ def _store_svg(path, body):
             fh.write(body)
         os.replace(temporary, target)
         temporary = None
+        return True
     except OSError:
-        pass
+        return False
     finally:
         if temporary is not None:
             try:
                 os.unlink(temporary)
             except OSError:
                 pass
+
+
+def _load_github_cards():
+    try:
+        with open(os.path.join(CACHE_DIR, GITHUB_CACHE), encoding="utf-8") as fh:
+            cards = json.load(fh)
+        if isinstance(cards, dict) and all(
+            isinstance(cards.get(path), str) and cards[path] for path in GITHUB_ROUTES
+        ):
+            return cards
+    except (OSError, ValueError):
+        pass
+    # Older installs saved each card separately.
+    return {path: _cached_svg(path) for path in GITHUB_ROUTES}
+
+
+def _refresh_github_cards():
+    global _github_cards
+    user, days, commits = stats.fetch()
+    cards = {
+        "/stats": stats.render(user, days, commits),
+        "/langs/public": stats.render_langs(user, "public"),
+        "/langs/private": stats.render_langs(user, "private"),
+    }
+    # Swap the complete snapshot without locking request handlers.
+    _github_cards = cards
+    return _store_cache(GITHUB_CACHE, json.dumps(cards, ensure_ascii=False))
+
+
+def _github_refresh_loop():
+    while True:
+        try:
+            saved = _refresh_github_cards()
+        except Exception as error:
+            print(f"GitHub cards refresh failed: {type(error).__name__}", flush=True)
+            time.sleep(RETRY_SECONDS)
+        else:
+            if not saved:
+                print("GitHub cards refreshed, but cache could not be saved", flush=True)
+            time.sleep(TTL)
+
+
+def start_github_refresh():
+    global _github_cards
+    _github_cards = _load_github_cards()
+    threading.Thread(target=_github_refresh_loop, name="github-cards", daemon=True).start()
 
 
 class ProfileServer(ThreadingHTTPServer):
@@ -109,28 +148,26 @@ class ProfileServer(ThreadingHTTPServer):
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?")[0].rstrip("/")
-        try:
-            if path == "/stats":
-                body = stats.render(*data())
-            elif path in ("/langs/public", "/langs/private"):
-                body = stats.render_langs(data()[0], path.rsplit("/", 1)[1])
-            elif path == "/games":
-                body = games.render()
-            elif path == "/lastfm/card":
-                body = lastfm.render_compact()
+        if path in GITHUB_ROUTES:
+            body = _github_cards.get(path)
+            if not body:
+                self.send_error(503, "GitHub cards are not ready")
+                return
+        elif path in ("/games", "/lastfm/card"):
+            try:
+                body = games.render() if path == "/games" else lastfm.render_compact()
+            except Exception as error:
+                self.log_error("render failed: %s", type(error).__name__)
+                body = _cached_svg(path)
+                if body is None:
+                    self.send_error(502)
+                    return
             else:
-                self.send_error(404)
-                return
-        except Exception as e:  # GitHub API padlo itp.
-            # zamiast 502 (GitHub pokazuje zlamany obrazek) oddaj ostatni dobry SVG
-            self.log_error("render failed: %s", type(e).__name__)
-            body = _cached_svg(path)
-            if body is None:
-                self.send_error(502)
-                return
+                if path == "/games":
+                    _store_cache("games.svg", body)
         else:
-            if path != "/lastfm/card":
-                _store_svg(path, body)
+            self.send_error(404)
+            return
         raw = body.encode("utf-8")
         self.send_response(200)
         self.send_header("content-type", "image/svg+xml; charset=utf-8")
@@ -147,6 +184,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    games.start()
-    print(f"profile-stats on :{PORT}", flush=True)
-    ProfileServer((BIND_ADDR, PORT), Handler).serve_forever()
+    with ProfileServer((BIND_ADDR, PORT), Handler) as httpd:
+        games.start()
+        start_github_refresh()
+        print(f"profile-stats on :{PORT}", flush=True)
+        httpd.serve_forever()
