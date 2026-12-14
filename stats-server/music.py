@@ -5,7 +5,9 @@ grania) do pliku JSON. Ranking rosnie od pierwszego zapisanego odsluchu.
 """
 import base64
 import json
+import math
 import os
+import re
 import threading
 import time
 import urllib.parse
@@ -20,6 +22,8 @@ MIN_PLAYED = 30
 WINDOW = 30 * 86400
 IMAGE_HOSTS = {"i.scdn.co", "cdn-images.dzcdn.net", "cdns-images.dzcdn.net", "e-cdns-images.dzcdn.net"}
 MAX_IMAGE_BYTES = 256 * 1024
+MAX_HISTORY_BYTES = 32 * 1024 * 1024
+INVALID_XML = re.compile(r"[^\x09\x0A\x0D\x20-\uD7FF\uE000-\uFFFD\U00010000-\U0010FFFF]")
 FONT = "'JetBrains Mono','Fira Code','Cascadia Code',Consolas,Menlo,monospace"
 STYLE = """<style>
 text{font-family:%s;fill:#1f2328}.m{fill:#59636e}.ph{fill:#eff2f5}
@@ -31,26 +35,51 @@ _plays = []  # {"at", "id", "len", "title", "artist", "art"}
 _images = {}  # url okladki albo "artist:nazwa" -> data URI
 
 
+def _image_url(url):
+    if not isinstance(url, str) or len(url) > 512:
+        return None
+    try:
+        parts = urllib.parse.urlsplit(url)
+        if (parts.scheme == "https" and parts.hostname in IMAGE_HOSTS
+                and parts.port in (None, 443) and parts.username is None
+                and parts.password is None):
+            return url
+    except ValueError:
+        pass
+    return None
+
+
+def _play(track, start, length, title, artist, art):
+    if (not isinstance(track, str) or not 1 <= len(track) <= 64
+            or not isinstance(title, str) or not isinstance(artist, str)
+            or not isinstance(start, (int, float)) or not isinstance(length, (int, float))
+            or not math.isfinite(start) or not math.isfinite(length) or length < MIN_PLAYED):
+        return None
+    return {"at": start, "id": track, "len": length,
+            "title": INVALID_XML.sub("", title[:200]),
+            "artist": INVALID_XML.sub("", artist[:200]), "art": _image_url(art)}
+
+
 def record(spotify, now):
     """Dopisuje odsluch; True gdy to nowy utwor grany co najmniej MIN_PLAYED s."""
     try:
         track = spotify["track_id"]
         start = spotify["timestamps"]["start"] / 1000
-        length = spotify["timestamps"]["end"] / 1000 - start
+        end = spotify["timestamps"]["end"] / 1000
         title, artist = spotify["song"], spotify["artist"].split(";")[0].strip()
-    except (KeyError, TypeError, AttributeError):
+    except (KeyError, TypeError, AttributeError, OverflowError):
         return False
-    if not track or now - start < MIN_PLAYED:
+    if not (start + MIN_PLAYED <= now <= end):
+        return False
+    play = _play(track, now, end - start, title, artist, spotify.get("album_art_url"))
+    if play is None:
         return False
     with _lock:
         last = _plays[-1] if _plays else None
         # pauza i wznowienie przesuwaja "start" - to nadal ten sam odsluch
         if last and last["id"] == track and now - last["at"] < last["len"]:
             return False
-        _plays.append({"at": now, "id": track, "len": length, "title": title[:200],
-                       "artist": artist[:200], "art": spotify.get("album_art_url")})
-        while _plays[0]["at"] < now - WINDOW:
-            del _plays[0]
+        _plays.append(play)
     return True
 
 
@@ -63,9 +92,17 @@ def top(now, limit=5):
     return artists, tracks, min((p["at"] for p in plays), default=None)
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_opener = urllib.request.build_opener(NoRedirect())
+
+
 def _get(url, limit):
     request = urllib.request.Request(url, headers={"User-Agent": "realairr-profile"})
-    with urllib.request.urlopen(request, timeout=10) as response:
+    with _opener.open(request, timeout=10) as response:
         payload = response.read(limit + 1)
     if len(payload) > limit:
         raise ValueError("response too large")
@@ -73,10 +110,16 @@ def _get(url, limit):
 
 
 def _data_uri(url):
-    parts = urllib.parse.urlsplit(url or "")
-    if parts.scheme != "https" or parts.hostname not in IMAGE_HOSTS:
+    if not _image_url(url):
         return None
-    return "data:image/jpeg;base64," + base64.b64encode(_get(url, MAX_IMAGE_BYTES)).decode()
+    payload = _get(url, MAX_IMAGE_BYTES)
+    if payload.startswith(b"\xff\xd8\xff"):
+        kind = "jpeg"
+    elif payload.startswith(b"\x89PNG\r\n\x1a\n"):
+        kind = "png"
+    else:
+        return None
+    return f"data:image/{kind};base64," + base64.b64encode(payload).decode("ascii")
 
 
 def _artist_photo(name):
@@ -105,36 +148,87 @@ def _load_images():
 
 def _save():
     with _lock:
-        body = json.dumps(_plays)
+        body = json.dumps(_plays, ensure_ascii=False).encode("utf-8")
+    if len(body) > MAX_HISTORY_BYTES:
+        raise ValueError("history exceeds file size limit")
     tmp = FILE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
+    with open(tmp, "wb") as fh:
         fh.write(body)
     os.replace(tmp, FILE)
 
 
 def _poll_once():
     data = json.loads(_get(f"https://api.lanyard.rest/v1/users/{USER_ID}", 256 * 1024))["data"]
-    if record(data.get("spotify"), time.time()):
-        _save()
-    _load_images()
+    return data.get("listening_to_spotify") is True and record(data.get("spotify"), time.time())
 
 
-def _loop():
+def _prune(now):
+    with _lock:
+        kept = [play for play in _plays if play["at"] >= now - WINDOW]
+        if len(kept) == len(_plays):
+            return False
+        _plays[:] = kept
+        return True
+
+
+def _loop(can_save):
+    dirty = False
     while True:
+        dirty = _prune(time.time()) or dirty
         try:
-            _poll_once()
+            dirty = _poll_once() or dirty
         except Exception as error:  # Lanyard chwilowo pada - nastepna proba za chwile
             print(f"music poll failed: {type(error).__name__}", flush=True)
+        if dirty and can_save:
+            try:
+                _save()
+            except (OSError, ValueError) as error:
+                print(f"music history save failed: {type(error).__name__}", flush=True)
+            else:
+                dirty = False
+        try:
+            _load_images()
+        except Exception as error:
+            print(f"music artwork refresh failed: {type(error).__name__}", flush=True)
         time.sleep(POLL)
 
 
+def _read_history(now):
+    with open(FILE, "rb") as fh:
+        payload = fh.read(MAX_HISTORY_BYTES + 1)
+    if len(payload) > MAX_HISTORY_BYTES:
+        raise ValueError("history file too large")
+    history = json.loads(payload)
+    if not isinstance(history, list):
+        raise ValueError("invalid music history")
+    plays = []
+    complete = True
+    for row in history:
+        try:
+            play = _play(row["id"], row["at"], row["len"], row["title"], row["artist"], row["art"])
+        except (KeyError, TypeError, OverflowError):
+            play = None
+        if play is None or play["at"] > now + POLL:
+            complete = False
+        else:
+            plays.append(play)
+    return sorted(plays, key=lambda play: play["at"]), complete
+
+
 def start():
+    can_save = True
     try:
-        with open(FILE, encoding="utf-8") as fh:
-            _plays.extend(json.load(fh))
+        plays, can_save = _read_history(time.time())
+        _plays.extend(plays)
+        if not can_save:
+            print("music history contains invalid entries; original kept", flush=True)
     except FileNotFoundError:
         pass
-    threading.Thread(target=_loop, daemon=True).start()
+    except (OSError, ValueError, RecursionError) as error:
+        can_save = False
+        # Leave the original data for repair and keep the other cards running.
+        print(f"music history could not be loaded: {type(error).__name__}", flush=True)
+    threading.Thread(target=_loop, args=(can_save,), name="music-history", daemon=True).start()
 
 
 def cut(text, length):
