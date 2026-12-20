@@ -21,7 +21,7 @@ IGNORE = {s.strip().lower() for s in os.environ.get(
 # ta sama rzecz pod roznymi nazwami - liczona w jednym liczniku.
 # U+FE0E wymusza tekstowa gwiazdke (bez niego czesc systemow rysuje zielone emoji)
 CLAUDE = "\u2733\ufe0e claude code"
-ALIASES = {k: CLAUDE for k in ("claudeai", "claude ai", "claude code", "\u2733 claude code")}
+ALIASES = {k: CLAUDE for k in ("claudeai", "claude ai", "claude code", "claudecode", "\u2733 claude code", "\u2733 claudecode")}
 FONT = "'JetBrains Mono','Fira Code','Cascadia Code',Consolas,Menlo,monospace"
 STYLE = """<style>
 text{font-family:%s;fill:#1f2328}.m{fill:#59636e}.trk{fill:#eff2f5}
