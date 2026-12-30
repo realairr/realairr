@@ -29,7 +29,7 @@ const cut = (s, n) => (s && s.length > n ? s.slice(0, n - 1) + "…" : s || "");
 async function dataUri(url) {
   if (!url) return null;
   try {
-    const r = await fetch(url, { cf: { cacheTtl: 3600 } });
+    const r = await fetch(url, { cf: { cacheTtl: 3600 }, signal: AbortSignal.timeout(5000) });
     if (!r.ok) return null;
     const buf = new Uint8Array(await r.arrayBuffer());
     let bin = "";
@@ -186,7 +186,7 @@ export default {
   async fetch(request) {
     let data = null;
     try {
-      const r = await fetch(`https://api.lanyard.rest/v1/users/${USER_ID}`);
+      const r = await fetch(`https://api.lanyard.rest/v1/users/${USER_ID}`, { signal: AbortSignal.timeout(5000) });
       const j = await r.json();
       if (j.success) data = j.data;
     } catch {}
